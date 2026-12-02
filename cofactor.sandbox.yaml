@@ -1,0 +1,49 @@
+version: 1
+resources: { vcpus: 2, memory_mib: 4096 }
+setup: |
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -qq
+  apt-get install -y -qq curl ca-certificates gnupg jq postgresql >/dev/null
+  curl -fsSL https://deb.nodesource.com/setup_22.x | bash - >/dev/null
+  apt-get install -y -qq nodejs >/dev/null
+  npm install -g pnpm@12.3.4 >/dev/null
+  # Create the app's role and database once, in the toolchain layer.
+  pg_ctlcluster "$(pg_lsclusters -h | awk '{print $1}')" main start
+  su postgres -c "psql -v ON_ERROR_STOP=1 -c \"CREATE ROLE umami LOGIN PASSWORD 'umami'\" -c 'CREATE DATABASE umami OWNER umami'"
+  pg_ctlcluster "$(pg_lsclusters -h | awk '{print $1}')" main stop
+ports:
+  web: { port: 3000, access: public }
+params:
+  web_url: { port: web }
+  app_secret: { secret: true }
+env:
+  DATABASE_URL: postgresql://umami:umami@127.0.0.1:5432/umami
+  APP_SECRET: ${params.app_secret}
+  WEB_URL: ${params.web_url}
+  DISABLE_TELEMETRY: "1"
+services:
+  db:
+    run: exec sandbox/start-postgres.sh
+    health: { command: pg_isready -h 127.0.0.1 -d umami -U umami }
+  web:
+    run: exec sandbox/start-web.sh
+    health: { http: 3000, path: /api/heartbeat }
+    after_build: true
+    reload_on_prepare: true
+personas:
+  admin: { email: admin@example.com }
+authentication:
+  run: sandbox/auth.sh
+lifecycle:
+  build:
+    - name: install
+      run: pnpm install --frozen-lockfile
+      inputs: [package.json, pnpm-lock.yaml, pnpm-workspace.yaml, "packages/*/package.json"]
+    - name: build
+      run: pnpm build:docker
+      inputs: ["src/**", "prisma/**", "scripts/**", "packages/**", "public/**", next.config.ts, package.json]
+  prepare:
+    - sh sandbox/personas.sh
+environments:
+  default:
+    description: Fresh Umami install with the built-in admin user (username admin) signed in as the admin persona. No websites.
