@@ -16,8 +16,6 @@ setup: |
   as_app /usr/lib/postgresql/$v/bin/pg_ctl -D /var/lib/umami-pg -o "-c unix_socket_directories=/tmp" -w start >/dev/null
   as_app /usr/lib/postgresql/$v/bin/createdb -h /tmp -U umami umami
   as_app /usr/lib/postgresql/$v/bin/pg_ctl -D /var/lib/umami-pg -w stop >/dev/null
-  # Snapshots need /etc/resolv.conf to be a regular file.
-  if [ -L /etc/resolv.conf ]; then c=$(cat /etc/resolv.conf); rm /etc/resolv.conf; printf '%s\n' "$c" > /etc/resolv.conf; fi
 ports:
   web: { port: 3000, access: public }
 params:
