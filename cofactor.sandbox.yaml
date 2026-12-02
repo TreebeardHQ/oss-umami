@@ -11,6 +11,8 @@ setup: |
   pg_ctlcluster "$(pg_lsclusters -h | awk '{print $1}')" main start
   su postgres -c "psql -v ON_ERROR_STOP=1 -c \"CREATE ROLE umami LOGIN PASSWORD 'umami'\" -c 'CREATE DATABASE umami OWNER umami'"
   pg_ctlcluster "$(pg_lsclusters -h | awk '{print $1}')" main stop
+  # Snapshots need /etc/resolv.conf to be a regular file.
+  if [ -L /etc/resolv.conf ]; then c=$(cat /etc/resolv.conf); rm /etc/resolv.conf; printf '%s\n' "$c" > /etc/resolv.conf; fi
 ports:
   web: { port: 3000, access: public }
 params:
