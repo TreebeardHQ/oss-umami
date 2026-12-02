@@ -7,10 +7,15 @@ setup: |
   curl -fsSL https://deb.nodesource.com/setup_22.x | bash - >/dev/null
   apt-get install -y -qq nodejs >/dev/null
   npm install -g pnpm@12.3.4 >/dev/null
-  # Create the app's role and database once, in the toolchain layer.
-  pg_ctlcluster "$(pg_lsclusters -h | awk '{print $1}')" main start
-  su postgres -c "psql -v ON_ERROR_STOP=1 -c \"CREATE ROLE umami LOGIN PASSWORD 'umami'\" -c 'CREATE DATABASE umami OWNER umami'"
-  pg_ctlcluster "$(pg_lsclusters -h | awk '{print $1}')" main stop
+  # Services run as uid 1000, so Postgres gets its own data directory owned by that user.
+  v=$(pg_lsclusters -h | awk '{print $1}')
+  pg_dropcluster --stop "$v" main
+  install -d -o 1000 -g 1000 /var/lib/umami-pg
+  as_app() { setpriv --reuid=1000 --regid=1000 --clear-groups "$@"; }
+  as_app /usr/lib/postgresql/$v/bin/initdb -D /var/lib/umami-pg --username=umami --auth=trust >/dev/null
+  as_app /usr/lib/postgresql/$v/bin/pg_ctl -D /var/lib/umami-pg -o "-c unix_socket_directories=/tmp" -w start >/dev/null
+  as_app /usr/lib/postgresql/$v/bin/createdb -h /tmp -U umami umami
+  as_app /usr/lib/postgresql/$v/bin/pg_ctl -D /var/lib/umami-pg -w stop >/dev/null
   # Snapshots need /etc/resolv.conf to be a regular file.
   if [ -L /etc/resolv.conf ]; then c=$(cat /etc/resolv.conf); rm /etc/resolv.conf; printf '%s\n' "$c" > /etc/resolv.conf; fi
 ports:
@@ -19,7 +24,7 @@ params:
   web_url: { port: web }
   app_secret: { secret: true }
 env:
-  DATABASE_URL: postgresql://umami:umami@127.0.0.1:5432/umami
+  DATABASE_URL: postgresql://umami@127.0.0.1:5432/umami
   APP_SECRET: ${params.app_secret}
   WEB_URL: ${params.web_url}
   DISABLE_TELEMETRY: "1"
